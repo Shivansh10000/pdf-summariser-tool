@@ -1,0 +1,15 @@
+# Secrets
+.env
+
+# Resumable run cache (created next to source PDFs)
+.pdfsum_cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store

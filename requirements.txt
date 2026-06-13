@@ -1,0 +1,7 @@
+# Core dependencies for the PDF summariser.
+# Install with:  python -m pip install -r requirements.txt
+
+pymupdf>=1.24.0        # fast PDF text extraction, TOC, page rendering for vision
+google-genai>=1.0.0    # official Gemini SDK (text + multimodal)
+reportlab>=4.1.0       # pure-python styled PDF output (TOC, bookmarks, page numbers)
+python-dotenv>=1.0.0   # load GEMINI_API_KEY from a .env file
