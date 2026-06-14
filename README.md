@@ -14,7 +14,7 @@ daily quota). The source PDF is never modified.
 
 1. **Validates** that the file is a real, openable PDF (and unlocks encrypted ones).
 2. **Extracts** the text page-by-page (streaming, so a 600 MB file never loads
-   fully into RAM) and saves it as `book_name.txt`.
+   fully into RAM) and saves it to `saved-pdfs/<book>/<book>.txt`.
 3. **Smart vision (selective):** only pages that are *scanned* (image-only) or
    *diagram-heavy* are sent to Gemini's multimodal model — scanned pages get
    OCR'd, diagrams get described — then folded back into the text. Plain text
@@ -39,6 +39,7 @@ pdf-summarise-tool/
 ├── requirements.txt
 ├── .env.example          # template for your GEMINI_API_KEY
 ├── README.md             # this file
+├── saved-pdfs/           # generated outputs (gitignored) — one subfolder per book
 └── pdfsum/               # the package
     ├── config.py         # all tunable knobs (models, limits, thresholds)
     ├── datatypes.py      # PageInfo / Unit / UnitSummary dataclasses
@@ -110,7 +111,7 @@ python summarise.py
 # or pass the path directly:
 python summarise.py /path/to/small.pdf
 ```
-Follow the prompts. You should get a `*_summary_<level>.pdf` next to the source.
+Follow the prompts. Outputs land in `saved-pdfs/<book-name>/` inside the project.
 
 ### Step 6 — Real run
 Run it on your actual book and pick the mode/level/custom prompt you want.
@@ -139,10 +140,15 @@ When you run `python summarise.py`, it asks, in order:
 It then shows a **plan** (mode, depth, vision page count, estimated model
 calls) and asks you to confirm before making any API calls.
 
-### Outputs (written next to the source PDF)
-- `book_name.txt` — extracted text (enriched with figure descriptions if vision ran).
-- `book_name_summary_<level>.md` — the combined summary as Markdown.
-- `book_name_summary_<level>.pdf` — the final styled, book-like summary.
+### Outputs
+
+All generated files go into a per-book folder **inside the project**:
+`saved-pdfs/<book-name>/` (gitignored; the folder name is derived from the
+source PDF's filename). For example, a source file `Anatomy.pdf` produces:
+
+- `saved-pdfs/Anatomy/Anatomy.txt` — extracted text (enriched with figure descriptions if vision ran).
+- `saved-pdfs/Anatomy/Anatomy_summary_<level>.md` — the combined summary as Markdown.
+- `saved-pdfs/Anatomy/Anatomy_summary_<level>.pdf` — the final styled, book-like summary.
 
 ---
 

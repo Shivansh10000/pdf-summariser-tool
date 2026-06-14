@@ -12,8 +12,8 @@ written next to the source (book.txt, book_summary_<level>.md/.pdf).
 
 from __future__ import annotations
 
-import math
 import os
+import re
 import sys
 from getpass import getpass
 
@@ -41,6 +41,14 @@ except ImportError as exc:
         "        python -m pip install -r requirements.txt\n\n".format(exc)
     )
     sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# Output location — everything generated lives under the project's saved-pdfs/
+# (one subfolder per book), regardless of where the source PDF lives.
+# ---------------------------------------------------------------------------
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+SAVED_DIR = os.path.join(PROJECT_ROOT, "saved-pdfs")
 
 
 # ---------------------------------------------------------------------------
@@ -94,6 +102,14 @@ def rule(title: str = "") -> None:
         print(line)
 
 
+def safe_name(name: str) -> str:
+    """Filesystem-safe folder/file stem derived from the book's filename."""
+    name = re.sub(r"[^\w\-. ]", "_", name.strip())
+    name = re.sub(r"\s+", "_", name)
+    name = name.strip("._")
+    return (name or "book")[:120]
+
+
 # ---------------------------------------------------------------------------
 # Pipeline steps
 # ---------------------------------------------------------------------------
@@ -139,8 +155,9 @@ def main() -> int:
         return 1
 
     info = validate.describe(doc, raw_path)
-    src_dir = os.path.dirname(info["path"]) or os.getcwd()
-    book_name = os.path.splitext(os.path.basename(info["path"]))[0]
+    book_name = safe_name(os.path.splitext(os.path.basename(info["path"]))[0])
+    out_dir = os.path.join(SAVED_DIR, book_name)
+    os.makedirs(out_dir, exist_ok=True)
     print(
         f"\n  Valid PDF: {info['pages']} pages · {info['size_mb']} MB"
         f"{' · has embedded TOC' if info['has_toc'] else ''}"
@@ -151,7 +168,7 @@ def main() -> int:
     # --- 2. Extract text ----------------------------------------------------
     rule("  Step 1/5 — Extracting text")
     pages = extract.extract_pages(doc, progress=lambda i, n: progress(i, n, "Reading pages"))
-    txt_path = os.path.join(src_dir, f"{book_name}.txt")
+    txt_path = os.path.join(out_dir, f"{book_name}.txt")
     extract.save_text(pages, txt_path, use_vision=False)
     st = extract.stats(pages)
     print(f"  Saved extracted text -> {txt_path}")
@@ -238,7 +255,7 @@ def main() -> int:
 
     # --- Checkpoint ---------------------------------------------------------
     run_key = make_run_key(info["path"], mode, level, custom_prompt, do_vision)
-    cp = Checkpoint(src_dir, run_key, enabled=True)
+    cp = Checkpoint(out_dir, run_key, enabled=True)
     if cp.count() > 0:
         print(f"  Resuming from checkpoint ({cp.count()} cached step(s)).")
 
@@ -277,8 +294,8 @@ def main() -> int:
 
     # --- 8. Render ----------------------------------------------------------
     rule("  Building output PDF")
-    md_path = os.path.join(src_dir, f"{book_name}_summary_{level}.md")
-    pdf_path = os.path.join(src_dir, f"{book_name}_summary_{level}.pdf")
+    md_path = os.path.join(out_dir, f"{book_name}_summary_{level}.md")
+    pdf_path = os.path.join(out_dir, f"{book_name}_summary_{level}.pdf")
     render_pdf.save_markdown(md_path, book_name, level, unit_summaries)
     footer = f"Generated from {info['pages']} pages · {len(units)} unit(s)"
     render_pdf.render_summary_pdf(pdf_path, book_name, level, mode_label, unit_summaries, footer)
@@ -290,10 +307,10 @@ def main() -> int:
     calls = ", ".join(f"{m}: {c}" for m, c in client.calls.items()) or "0"
     rule("  Done")
     print(f"  Model calls used -> {calls}")
-    print("  Outputs:")
-    print(f"    - {txt_path}")
-    print(f"    - {md_path}")
-    print(f"    - {pdf_path}")
+    print(f"  Saved to: {out_dir}")
+    print(f"    - {os.path.basename(txt_path)}   (raw extracted text)")
+    print(f"    - {os.path.basename(md_path)}   (summary markdown)")
+    print(f"    - {os.path.basename(pdf_path)}   (summary PDF)")
     return 0
 
 

@@ -1,7 +1,10 @@
 # Secrets
 .env
 
-# Resumable run cache (created next to source PDFs)
+# Generated outputs: extracted text, summaries, summary PDFs (one subfolder per book)
+saved-pdfs/
+
+# Resumable run cache (lives inside saved-pdfs/<book>/, removed on success)
 .pdfsum_cache/
 
 # Python
