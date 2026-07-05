@@ -11,9 +11,13 @@ from __future__ import annotations
 # Flash-Lite has the most generous daily quota -> use it for the bulk "map"
 # pass over the whole book. Flash is higher quality -> use it for the "reduce"
 # (stitching) pass and for vision, where quality matters most.
+# NOTE: everything is routed to Flash-Lite to stay inside the larger ~1000/day
+# free pool (Flash is only ~250/day and exhausts fast on huge books). Flash-Lite
+# is also multimodal, so it handles vision too. To trade quota for quality on
+# the reduce/vision steps, set these back to "gemini-2.5-flash".
 MODEL_BULK = "gemini-2.5-flash-lite"
-MODEL_QUALITY = "gemini-2.5-flash"
-MODEL_VISION = "gemini-2.5-flash"
+MODEL_QUALITY = "gemini-2.5-flash-lite"
+MODEL_VISION = "gemini-2.5-flash-lite"
 
 # Per-model requests-per-minute ceilings (free tier). Used by the rate limiter.
 MODEL_RPM = {
@@ -40,18 +44,20 @@ MODEL_RPD = {
 # Rough local estimate; good enough for budgeting (we never need exactness).
 CHARS_PER_TOKEN = 4
 
-# Target size of one "map" chunk, in tokens. Stays well under the 1M context
-# window AND under the per-minute token budget so a single chunk is always
-# sendable. ~120k tokens ~= 480k characters.
-MAP_CHUNK_TOKENS = 120_000
+# Target size of one "map" chunk, in tokens. Deliberately large so each API
+# call covers as much of the book as possible (fewer calls = friendlier to a
+# tight daily quota). ~180k tokens ~= 720k characters, which with the output
+# budget still fits under the 250k tokens/minute cap for a single request.
+MAP_CHUNK_TOKENS = 180_000
 MAP_CHUNK_CHARS = MAP_CHUNK_TOKENS * CHARS_PER_TOKEN
 
 # When combining many chunk-summaries in the "reduce" pass, cap how much text
 # we feed into a single reduce call; if exceeded we reduce hierarchically.
 REDUCE_CHUNK_CHARS = 360_000  # ~90k tokens
 
-# Cap on output tokens per call.
-MAX_OUTPUT_TOKENS = 8192
+# Cap on output tokens per call. Larger so a big multi-chapter chunk can still
+# produce a reasonably complete summary. (input + output stays under the TPM cap.)
+MAX_OUTPUT_TOKENS = 12288
 
 # Continuity: how much of the previous chunk-summary tail to carry forward as
 # "running context" so the next chunk reads coherently.
@@ -80,7 +86,7 @@ MAX_VISION_PAGES = 400
 # ---------------------------------------------------------------------------
 # Retry / backoff
 # ---------------------------------------------------------------------------
-MAX_RETRIES = 6
+MAX_RETRIES = 8              # ride out transient 503 "model overloaded" spikes
 BACKOFF_BASE_SECONDS = 4.0   # 4, 8, 16, 32, ... with jitter
 BACKOFF_MAX_SECONDS = 120.0
 TEMPERATURE = 0.2            # low — we want faithful summaries, not creativity
@@ -96,6 +102,19 @@ LEVEL_BRIEF = "brief"
 LEVEL_COMPREHENSIVE = "comprehensive"
 LEVEL_DETAILED = "detailed"
 LEVELS = (LEVEL_BRIEF, LEVEL_COMPREHENSIVE, LEVEL_DETAILED)
+
+# ---------------------------------------------------------------------------
+# Structure
+# ---------------------------------------------------------------------------
+# Skip chapter units with fewer than this many characters of text — avoids
+# spending model calls on front-matter (Cover, Copyright, Dedication, blank
+# dividers). Whole-document mode is never filtered.
+MIN_UNIT_CHARS = 400
+
+# Pack consecutive chapters together into ~MAP_CHUNK_CHARS-sized blocks so each
+# API call covers many chapters at once (fewer calls). Set False to summarise
+# strictly one chapter per call.
+COALESCE_UNITS = True
 
 # ---------------------------------------------------------------------------
 # Misc

@@ -156,21 +156,14 @@ class Summarizer:
         return batches
 
     def _update_covered(self, unit: Unit, markdown: str) -> None:
-        key = f"concepts::{unit.start}-{unit.end}"
-        cached = self.cp.get(key) if self.cp else None
-        if cached is not None:
-            concepts = cached
-        else:
-            try:
-                concepts = self.client.generate_text(
-                    prompts.build_concepts_prompt(unit.title, markdown),
-                    system=prompts.SYSTEM,
-                    model=config.MODEL_BULK,
-                    max_output_tokens=512,
-                )
-            except Exception:  # noqa: BLE001 - dedup is best-effort
-                concepts = ""
-            if self.cp:
-                self.cp.set(key, concepts)
-        if concepts and concepts.strip():
-            self.covered.append(concepts.strip())
+        # Derive covered concepts locally from the summary's headings — no API
+        # call, so cross-chapter de-duplication costs nothing.
+        topics = []
+        for line in markdown.splitlines():
+            m = re.match(r"^#{1,4}\s+(.*)$", line.strip())
+            if m:
+                topic = m.group(1).strip().lstrip("0123456789.-) ").strip()
+                if topic:
+                    topics.append(topic)
+        if topics:
+            self.covered.append(f"{unit.title}: " + "; ".join(topics[:25]))

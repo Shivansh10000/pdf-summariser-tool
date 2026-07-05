@@ -66,7 +66,7 @@ class RateLimiter:
 
 
 class GeminiClient:
-    def __init__(self, api_key: Optional[str] = None) -> None:
+    def __init__(self, api_keys: Optional[list] = None) -> None:
         try:
             from google import genai
             from google.genai import types
@@ -76,18 +76,56 @@ class GeminiClient:
                 "Run: pip install google-genai"
             ) from exc
 
-        key = api_key or os.environ.get(config.ENV_API_KEY)
-        if not key:
+        keys = self._gather_keys(api_keys)
+        if not keys:
             raise MissingApiKey(
-                f"No Gemini API key found. Set {config.ENV_API_KEY} in your environment "
-                "or .env file. Get a free key at https://aistudio.google.com/apikey"
+                f"No Gemini API key found. Set {config.ENV_API_KEY} (and optionally "
+                f"{config.ENV_API_KEY}_2, _3, ...) in your environment or .env file. "
+                "Get a free key at https://aistudio.google.com/apikey"
             )
 
+        self._genai = genai
         self._types = types
-        self.client = genai.Client(api_key=key)
+        self._keys = keys
+        self._key_idx = 0
+        self.client = genai.Client(api_key=keys[0])
         self.limiter = RateLimiter()
         # Lightweight call counters for end-of-run reporting.
         self.calls: Dict[str, int] = {}
+
+    @staticmethod
+    def _gather_keys(api_keys: Optional[list]) -> list:
+        """Collect keys from arg or env (GEMINI_API_KEY, _2, _3, ... or GEMINI_API_KEYS)."""
+        if api_keys:
+            return [k for k in api_keys if k]
+        keys: list = []
+        multi = os.environ.get(f"{config.ENV_API_KEY}S")  # comma-separated list
+        if multi:
+            keys += [k.strip() for k in multi.split(",") if k.strip()]
+        single = os.environ.get(config.ENV_API_KEY)
+        if single:
+            keys.append(single.strip())
+        i = 2
+        while True:
+            extra = os.environ.get(f"{config.ENV_API_KEY}_{i}")
+            if not extra:
+                break
+            keys.append(extra.strip())
+            i += 1
+        seen, ordered = set(), []
+        for k in keys:
+            if k and k not in seen:
+                seen.add(k)
+                ordered.append(k)
+        return ordered
+
+    def _rotate_key(self) -> bool:
+        """Switch to the next key after a daily-quota stop. False if none left."""
+        if self._key_idx + 1 >= len(self._keys):
+            return False
+        self._key_idx += 1
+        self.client = self._genai.Client(api_key=self._keys[self._key_idx])
+        return True
 
     # -- public API --------------------------------------------------------
     def generate_text(
@@ -141,9 +179,15 @@ class GeminiClient:
                 code = self._status_code(exc)
                 if code == 429:
                     if self._looks_daily(exc):
+                        if self._rotate_key():
+                            print(
+                                f"  [keys] daily quota hit — switching to key "
+                                f"{self._key_idx + 1}/{len(self._keys)} and continuing..."
+                            )
+                            continue
                         raise QuotaExhausted(
-                            f"Daily free-tier quota for {model} appears exhausted. "
-                            "Your progress is checkpointed — re-run later to resume."
+                            f"Daily free-tier quota appears exhausted on all "
+                            f"{len(self._keys)} key(s). Progress is saved — re-run later to resume."
                         ) from exc
                     self._sleep_backoff(attempt)
                     continue

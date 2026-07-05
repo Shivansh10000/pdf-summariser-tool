@@ -16,6 +16,21 @@ from typing import Callable, List, Optional, Tuple
 from . import config
 from .datatypes import PageInfo, Unit
 
+# Front/back-matter titles we skip in chapter modes (not real content chapters).
+_FRONT_MATTER_RE = re.compile(
+    r"^\s*(cover|copyright|dedication|contributors?|foreword|preface|"
+    r"acknowledge?ments?|table of contents|contents|list of (abbreviations|contributors)|"
+    r"abbreviation|index|about the (author|editor)|title page|half[- ]?title|"
+    r"frontispiece|colophon|editors?|notice)\b",
+    re.IGNORECASE,
+)
+
+
+def is_front_matter(title: str) -> bool:
+    """True for front/back-matter unit titles (Cover, Copyright, Index, ...)."""
+    return bool(_FRONT_MATTER_RE.match(title or ""))
+
+
 # Matches lines like: "Chapter 3", "CHAPTER IV", "Part 2", "Section 1", "Unit 5".
 _HEADING_RE = re.compile(
     r"^\s*(chapter|chap\.?|section|unit|part|lesson|module)\s+"
@@ -79,6 +94,42 @@ def units_from_heuristic(pages: List[PageInfo]) -> Optional[List[Unit]]:
         end = (deduped[i + 1][1] - 1) if i + 1 < len(deduped) else n - 1
         units.append(Unit(title=title, start=start, end=max(start, end), level=1))
     return units
+
+
+def coalesce_units(units: List[Unit], pages: List[PageInfo], max_chars: int) -> List[Unit]:
+    """Merge consecutive chapter units into ~max_chars blocks (fewer, bigger calls).
+
+    Each merged unit spans a contiguous page range; its title reflects the first
+    and last chapter it covers so the contents page stays meaningful.
+    """
+    if not units:
+        return units
+
+    merged: List[Unit] = []
+    cur: Optional[Unit] = None
+    cur_chars = 0
+    first_title = last_title = ""
+
+    def finalize() -> None:
+        cur.title = first_title if first_title == last_title else f"{first_title}  …  {last_title}"
+        merged.append(cur)
+
+    for u in units:
+        uc = sum(p.char_count for p in u.pages(pages))
+        if cur is None:
+            cur = Unit(title=u.title, start=u.start, end=u.end, level=1)
+            cur_chars, first_title, last_title = uc, u.title, u.title
+        elif cur_chars + uc <= max_chars:
+            cur.end = u.end
+            cur_chars += uc
+            last_title = u.title
+        else:
+            finalize()
+            cur = Unit(title=u.title, start=u.start, end=u.end, level=1)
+            cur_chars, first_title, last_title = uc, u.title, u.title
+    if cur is not None:
+        finalize()
+    return merged
 
 
 def parse_ranges(text: str, max_page: int) -> List[Tuple[int, int]]:
